@@ -13,17 +13,19 @@ class KelasSeeder extends Seeder
     {
         $tahun = TahunAjaran::orderByDesc('tanggal_mulai')->limit(2)->get();
 
-        foreach ($tahun as $ta) {
+        foreach ($tahun as $ta) 
             foreach (['X', 'XI', 'XII'] as $tingkat) {
                 foreach (['IPA', 'IPS'] as $jurusan) {
                     foreach (range(1, 4) as $no) {
-                        Kelas::updateOrCreate(
-                            ['id_tahun_ajaran' => $ta->id_tahun_ajaran, 'nama_kelas' => "{$tingkat} {$jurusan} {$no}"],
-                            ['tingkat' => $tingkat]
-                        );
-                    }
+                        Kelas::updateOrCreate([
+                            'id_tahun_ajaran' => $ta->id_tahun_ajaran,
+                            'tingkat' => $tingkat,
+                            'jurusan' => $jurusan,
+                            'nomor_rombel' => $no,
+                        ]);
                 }
             }
         }
     }
+
 }

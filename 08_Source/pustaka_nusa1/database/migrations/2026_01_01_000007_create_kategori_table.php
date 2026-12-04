@@ -13,6 +13,7 @@ return new class extends Migration
             $table->string('kode_kategori', 20)->unique();
             $table->string('nama_kategori', 100)->unique();
             $table->string('kode_klasifikasi', 20)->nullable();
+            $table->string('rak', 30)->nullable();
             $table->text('keterangan')->nullable();
             $table->timestamp('dibuat_pada')->nullable();
             $table->timestamp('diubah_pada')->nullable();

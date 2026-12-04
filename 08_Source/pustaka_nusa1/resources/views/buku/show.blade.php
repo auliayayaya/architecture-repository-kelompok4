@@ -35,14 +35,14 @@
         <button class="btn btn-accent" type="submit"><x-icon name="plus" :size="16" /> Tambah eksemplar</button>
     </form>
     <div class="tabel-wrap"><table class="tabel">
-        <thead><tr><th>Kode barcode</th><th>Kondisi</th><th>Status</th><th>Rak</th><th>Aksi</th></tr></thead>
+        <thead><tr><th>Kode barcode</th><th>Kondisi</th><th>Status</th><th>Aksi</th></tr></thead>
         <tbody>
         @forelse ($eksemplar as $e)
             <tr>
                 <td class="strong">{{ $e->kode_barcode }}</td>
                 <td>{{ $e->kondisi }}</td>
                 <td><span class="badge {{ ['Tersedia' => 'ok', 'Dipinjam' => 'info', 'Dalam Perbaikan' => 'warn', 'Hilang' => 'danger'][$e->status] }}">{{ $e->status }}</span></td>
-                <td>{{ $e->rak ?: '-' }}</td>
+                <dt>Rak</dt><dd>{{ $buku->kategori->rak ?: '-' }}</dd>
                 <td><div class="aksi"><a class="btn btn-ghost btn-sm" href="{{ route('eksemplar.edit', $e) }}"><x-icon name="edit" :size="14" /> Ubah</a><x-hapus :action="route('eksemplar.destroy', $e)" :pesan="'Hapus eksemplar '.$e->kode_barcode.'?'" /></div></td>
             </tr>
         @empty

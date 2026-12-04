@@ -70,14 +70,13 @@ class BukuCsvSeeder extends Seeder
                 }
                 $buku->pengarang()->sync($sync);
 
-                $rak = 'Rak '.chr(65 + ($kategori->id_kategori % 26));
+                
                 foreach (range(1, 4 + ($nomor % 5)) as $urut) {
                     Eksemplar::create([
                         'id_buku' => $buku->id_buku,
                         'kode_barcode' => sprintf('B%06d-%02d', $buku->id_buku, $urut),
                         'kondisi' => 'Baik',
                         'status' => 'Tersedia',
-                        'rak' => $rak,
                     ]);
                 }
             }

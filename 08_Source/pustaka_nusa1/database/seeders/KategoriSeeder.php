@@ -48,6 +48,7 @@ class KategoriSeeder extends Seeder
             Kategori::updateOrCreate(['nama_kategori' => $nama], [
                 'kode_kategori' => sprintf('KTG%03d', $no++),
                 'kode_klasifikasi' => $ddc,
+                'rak' => 'Rak '.substr($ddc, 0, 1).'00',
                 'keterangan' => $keterangan,
             ]);
         }

@@ -31,8 +31,11 @@ class AksesPeranTest extends TestCase
 
     public function test_admin_boleh_membuka_data_admin_dan_laporan(): void
     {
-        $this->actingAs($this->akun('ADMIN'))->get(route('users.index'))->assertOk();
-        $this->actingAs($this->akun('ADMIN'))->get(route('laporan.index'))->assertOk();
+        $admin = $this->akun('ADMIN');
+
+        $this->actingAs($admin)->get(route('users.index'))->assertOk();
+        $this->actingAs($admin)->get(route('laporan.index'))->assertOk();
+        $this->actingAs($admin)->get(route('audit.index'))->assertOk();
     }
 
     public function test_kepala_hanya_laporan_bukan_data_admin(): void
@@ -40,6 +43,7 @@ class AksesPeranTest extends TestCase
         $kepala = $this->akun('KEPALA');
         $this->actingAs($kepala)->get(route('laporan.index'))->assertOk();
         $this->actingAs($kepala)->get(route('users.index'))->assertForbidden();
+        $this->actingAs($kepala)->get(route('audit.index'))->assertOk();
     }
 
     public function test_siswa_tidak_boleh_membuka_laporan_dan_transaksi(): void

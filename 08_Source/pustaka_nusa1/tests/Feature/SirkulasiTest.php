@@ -36,7 +36,7 @@ class SirkulasiTest extends TestCase
         $this->petugas = User::create(['id_peran' => $peran->id_peran, 'name' => 'A', 'email' => 'a@uji.test', 'password' => 'rahasia123', 'aktif' => true]);
 
         $ta = TahunAjaran::create(['kode_tahun_ajaran' => '2026/2027', 'tanggal_mulai' => '2026-07-15', 'tanggal_selesai' => '2027-06-30', 'aktif' => true]);
-        $kelas = Kelas::create(['id_tahun_ajaran' => $ta->id_tahun_ajaran, 'tingkat' => 'X', 'nama_kelas' => 'X IPA 1']);
+        $kelas = Kelas::create(['id_tahun_ajaran' => $ta->id_tahun_ajaran, 'tingkat' => 'X', 'jurusan' => 'IPA', 'nomor_rombel' => 1]);
         $anggota = Anggota::create(['kode_anggota' => 'AGT-1', 'nis' => '1', 'nama' => 'Siswa Uji', 'jenis_kelamin' => 'Laki-laki']);
         $this->keanggotaan = Keanggotaan::create([
             'id_anggota' => $anggota->id_anggota, 'id_tahun_ajaran' => $ta->id_tahun_ajaran,

@@ -12,11 +12,12 @@ return new class extends Migration
             $table->id('id_kelas');
             $table->foreignId('id_tahun_ajaran')->constrained('tahun_ajaran', 'id_tahun_ajaran')->restrictOnDelete();
             $table->enum('tingkat', ['X', 'XI', 'XII']);
-            $table->string('nama_kelas', 40);
+            $table->enum('jurusan', ['IPA', 'IPS']);
+            $table->unsignedTinyInteger('nomor_rombel');
             $table->timestamp('dibuat_pada')->nullable();
             $table->timestamp('diubah_pada')->nullable();
 
-            $table->unique(['id_tahun_ajaran', 'nama_kelas']);
+            $table->unique(['id_tahun_ajaran', 'tingkat', 'jurusan', 'nomor_rombel']);
         });
     }
 

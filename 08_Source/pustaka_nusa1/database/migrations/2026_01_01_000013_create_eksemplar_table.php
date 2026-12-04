@@ -14,7 +14,6 @@ return new class extends Migration
             $table->string('kode_barcode', 30)->unique();
             $table->enum('kondisi', ['Baik', 'Rusak Ringan', 'Rusak Berat', 'Hilang'])->default('Baik');
             $table->enum('status', ['Tersedia', 'Dipinjam', 'Dalam Perbaikan', 'Hilang'])->default('Tersedia');
-            $table->string('rak', 30)->nullable();
             $table->timestamp('dibuat_pada')->nullable();
             $table->timestamp('diubah_pada')->nullable();
         });

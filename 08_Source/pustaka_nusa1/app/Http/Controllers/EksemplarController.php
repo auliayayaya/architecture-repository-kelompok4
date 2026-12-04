@@ -14,7 +14,7 @@ class EksemplarController extends Controller
 {
     public function index(Request $request)
     {
-        $eksemplar = Eksemplar::with('buku')
+        $eksemplar = Eksemplar::with('buku.kategori')
             ->when($request->query('q'), fn ($q, $k) => $q->where(
                 fn ($w) => $w->where('kode_barcode', 'like', "%{$k}%")->orWhereHas('buku', fn ($b) => $b->where('judul', 'like', "%{$k}%"))
             ))
@@ -41,7 +41,6 @@ class EksemplarController extends Controller
             'jumlah' => ['required', 'integer', 'min:1', 'max:50'],
             'kode_barcode' => ['nullable', 'string', 'max:30', 'unique:eksemplar,kode_barcode'],
             'kondisi' => ['required', Rule::in(['Baik', 'Rusak Ringan', 'Rusak Berat'])],
-            'rak' => ['nullable', 'string', 'max:30'],
         ]);
 
         for ($i = 0; $i < $data['jumlah']; $i++) {
@@ -54,7 +53,6 @@ class EksemplarController extends Controller
                 'kode_barcode' => $kode,
                 'kondisi' => $data['kondisi'],
                 'status' => $data['kondisi'] === 'Rusak Berat' ? 'Dalam Perbaikan' : 'Tersedia',
-                'rak' => $data['rak'] ?? null,
             ]);
         }
 
@@ -83,7 +81,6 @@ class EksemplarController extends Controller
             'kode_barcode' => ['required', 'string', 'max:30', Rule::unique('eksemplar', 'kode_barcode')->ignore($eksemplar->id_eksemplar, 'id_eksemplar')],
             'kondisi' => [$terkunci ? 'nullable' : 'required', Rule::in(Eksemplar::KONDISI)],
             'status' => [$terkunci ? 'nullable' : 'required', Rule::in(['Tersedia', 'Dalam Perbaikan', 'Hilang', 'Dipinjam'])],
-            'rak' => ['nullable', 'string', 'max:30'],
         ]);
 
         // Status eksemplar yang sedang dipinjam hanya berubah lewat menu Pengembalian.

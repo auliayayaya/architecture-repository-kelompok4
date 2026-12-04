@@ -181,7 +181,7 @@ class AnggotaController extends Controller
     {
         $ta = TahunAjaran::aktif();
 
-        return Kelas::when($ta, fn ($q) => $q->where('id_tahun_ajaran', $ta->id_tahun_ajaran))->orderBy('nama_kelas')->get();
+        return Kelas::when($ta, fn ($q) => $q->where('id_tahun_ajaran', $ta->id_tahun_ajaran))->orderBy('tingkat')->orderBy('jurusan')->orderBy('nomor_rombel')->get();
     }
 
     /** Kelas dikelompokkan per tahun ajaran; tahun aktif tampil paling atas. */
