@@ -16,6 +16,14 @@ return Application::configure(basePath: dirname(__DIR__))
             'peran' => EnsureUserRole::class,
         ]);
     })
+
+    ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->trustProxies(at: '*');
+
+        $middleware->alias([
+            'peran' => EnsureUserRole::class,
+        ]);
+    })
     ->withExceptions(function (Exceptions $exceptions): void {
         //
     })->create();
