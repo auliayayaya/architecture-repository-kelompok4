@@ -1,3 +1,4 @@
+
 FROM php:8.3-apache
 
 # Ekstensi PHP yang dibutuhkan Laravel + MySQL
@@ -6,8 +7,17 @@ RUN apt-get update && apt-get install -y git unzip libzip-dev libonig-dev \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
 
+# Menggunakan konfigurasi PHP untuk lingkungan produksi
+RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+
+# Konfigurasi keamanan Apache
+RUN printf 'ServerTokens Prod\nServerSignature Off\n' \
+    > /etc/apache2/conf-available/security-hardening.conf \
+    && a2enconf security-hardening
+
 # Apache membaca folder public/
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
+
 RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
     && sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf
 
@@ -21,5 +31,5 @@ RUN composer install --no-dev --optimize-autoloader --no-interaction \
 
 EXPOSE 80
 
-# Tidak ada config:cache, route:cache, view:cache di sini.
+# Membuat symbolic link storage sebelum Apache dijalankan
 CMD ["sh", "-c", "php artisan storage:link || true; apache2-foreground"]
