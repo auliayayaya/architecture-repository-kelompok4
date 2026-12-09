@@ -23,6 +23,7 @@ use App\Http\Controllers\RiwayatController;
 use App\Http\Controllers\TahunAjaranController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\FotoAnggotaController;
 
 /* Tamu */
 Route::middleware('guest')->group(function () {
@@ -44,19 +45,23 @@ Route::middleware(['auth', 'peran'])->group(function () {
     Route::get('/profil', [ProfileController::class, 'show'])->name('profil.show');
     Route::put('/profil', [ProfileController::class, 'update'])->name('profil.update');
 
+    Route::get('/anggota/{anggota}/foto', [FotoAnggotaController::class, 'show'])->name('anggota.foto');
+
     /* Siswa: riwayat milik sendiri */
     Route::middleware('peran:SISWA')->get('/riwayat-saya', [RiwayatController::class, 'index'])->name('riwayat.index');
 
     /* Admin dan Kepala Perpustakaan: laporan */
     Route::middleware('peran:ADMIN,KEPALA')->group(function () {
-    Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit.index');
+        Route::resource('aturan-sirkulasi', AturanSirkulasiController::class)->except('show');
 
-    Route::prefix('laporan')->name('laporan.')->group(function () {
-        Route::get('/', [LaporanController::class, 'index'])->name('index');
-        Route::get('/{jenis}', [LaporanController::class, 'show'])
-            ->whereIn('jenis', array_keys(LaporanController::JENIS))
-            ->name('show');
-    });
+        Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit.index');
+
+        Route::prefix('laporan')->name('laporan.')->group(function () {
+            Route::get('/', [LaporanController::class, 'index'])->name('index');
+            Route::get('/{jenis}', [LaporanController::class, 'show'])
+                ->whereIn('jenis', array_keys(LaporanController::JENIS))
+                ->name('show');
+        });
 });
 
     /* Admin: akses penuh */
@@ -73,7 +78,7 @@ Route::middleware(['auth', 'peran'])->group(function () {
         Route::resource('jenis-koleksi', JenisKoleksiController::class)->except('show');
         Route::resource('tahun-ajaran', TahunAjaranController::class)->except('show');
         Route::resource('kelas', KelasController::class)->except('show')->parameters(['kelas' => 'kelas']);
-        Route::resource('aturan-sirkulasi', AturanSirkulasiController::class)->except('show');
+        
 
         Route::get('/peminjaman', [PeminjamanController::class, 'index'])->name('peminjaman.index');
         Route::get('/peminjaman/tambah', [PeminjamanController::class, 'create'])->name('peminjaman.create');
