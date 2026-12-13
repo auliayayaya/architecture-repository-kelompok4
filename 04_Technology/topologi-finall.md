@@ -87,9 +87,9 @@ Pada MVP hanya ada satu sekolah (SMA Negeri 9 Kota Jambi). Isolasi dibuktikan le
 
 ## Perubahan dari kondisi as-is dan rancangan lama
 
-- Server tidak lagi di sekolah; switch, UPS, dan media backup lokal tidak diperlukan di sisi sekolah.
-- Dari buku kertas (as-is) menjadi basis data terpusat di cloud.
-- Dibanding rancangan lama: VPS Ubuntu, Apache yang dikelola tim, UFW, dan SSH diganti Railway; satu aplikasi untuk banyak sekolah diganti satu salinan aplikasi per sekolah; jumlah sekolah pada MVP menjadi satu.
+1. Server tidak lagi di sekolah; switch, UPS, dan media backup lokal tidak diperlukan di sisi sekolah.
+2. Dari buku kertas (as-is) menjadi basis data terpusat di cloud.
+3. Dibanding rancangan lama: VPS Ubuntu, Apache yang dikelola tim, UFW, dan SSH diganti Railway; satu aplikasi untuk banyak sekolah diganti satu salinan aplikasi per sekolah; jumlah sekolah pada MVP menjadi satu.
 
 ## Lingkungan
 
