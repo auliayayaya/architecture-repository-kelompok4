@@ -8,7 +8,7 @@ return new class extends Migration
     public function up(): void
     {
         // 1. VIEW eksemplar
-        DB::statement(<<<'SQL'
+        DB::statement(<<<'VIEW_SQL'
             CREATE OR REPLACE ALGORITHM=UNDEFINED
             SQL SECURITY INVOKER
             VIEW v_eksemplar AS
@@ -27,10 +27,10 @@ return new class extends Migration
                 ON b.id_buku = e.id_buku
             JOIN kategori k
                 ON k.id_kategori = b.id_kategori
-        SQL);
+        VIEW_SQL);
 
         // 2. VIEW kelas
-        DB::statement(<<<'SQL'
+        DB::statement(<<<'VIEW_SQL'
             CREATE OR REPLACE ALGORITHM=UNDEFINED
             SQL SECURITY INVOKER
             VIEW v_kelas AS
@@ -49,10 +49,10 @@ return new class extends Migration
             FROM kelas k
             JOIN tahun_ajaran ta
                 ON ta.id_tahun_ajaran = k.id_tahun_ajaran
-        SQL);
+        VIEW_SQL);
 
         // 3. VIEW keanggotaan
-        DB::statement(<<<'SQL'
+        DB::statement(<<<'VIEW_SQL'
             CREATE OR REPLACE ALGORITHM=UNDEFINED
             SQL SECURITY INVOKER
             VIEW v_keanggotaan AS
@@ -79,11 +79,11 @@ return new class extends Migration
                 ON k.id_kelas = ka.id_kelas
             JOIN tahun_ajaran ta
                 ON ta.id_tahun_ajaran = ka.id_tahun_ajaran
-        SQL);
+        VIEW_SQL);
 
         // 4. VIEW peminjaman aktif
         // v_keanggotaan harus dibuat lebih dahulu.
-        DB::statement(<<<'SQL'
+        DB::statement(<<<'VIEW_SQL'
             CREATE OR REPLACE ALGORITHM=UNDEFINED
             SQL SECURITY INVOKER
             VIEW v_peminjaman_aktif AS
@@ -109,10 +109,10 @@ return new class extends Migration
             LEFT JOIN pengembalian pg
                 ON pg.id_detail_peminjaman = dp.id_detail_peminjaman
             WHERE pg.id_pengembalian IS NULL
-        SQL);
+        VIEW_SQL);
 
         // 5. VIEW pengembalian
-        DB::statement(<<<'SQL'
+        DB::statement(<<<'VIEW_SQL'
             CREATE OR REPLACE ALGORITHM=UNDEFINED
             SQL SECURITY INVOKER
             VIEW v_pengembalian AS
@@ -142,7 +142,7 @@ return new class extends Migration
                 ON dp.id_detail_peminjaman = pg.id_detail_peminjaman
             JOIN aturan_sirkulasi ats
                 ON ats.id_aturan_sirkulasi = dp.id_aturan_sirkulasi
-        SQL);
+        VIEW_SQL);
     }
 
     public function down(): void
