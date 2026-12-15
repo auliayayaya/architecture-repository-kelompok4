@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Waktu pembuatan: 09 Des 2026 pada 17.46
+-- Waktu pembuatan: 15 Des 2026 pada 16.49
 -- Versi server: 10.4.32-MariaDB
 -- Versi PHP: 8.2.12
 
@@ -20,6 +20,209 @@ SET time_zone = "+00:00";
 --
 -- Database: `pustaka_nusa`
 --
+
+DELIMITER $$
+--
+-- Prosedur
+--
+CREATE DEFINER=`root`@`localhost` PROCEDURE `sp_proses_pengembalian` (IN `p_id_detail` BIGINT UNSIGNED, IN `p_id_user` BIGINT UNSIGNED, IN `p_tanggal_kembali` DATE, IN `p_kondisi` VARCHAR(20), OUT `p_id_pengembalian` BIGINT UNSIGNED, OUT `p_total_denda` INT UNSIGNED)   BEGIN
+    DECLARE v_id_eksemplar BIGINT UNSIGNED DEFAULT NULL;
+    DECLARE v_jatuh_tempo DATE DEFAULT NULL;
+    DECLARE v_toleransi INT DEFAULT 0;
+    DECLARE v_tarif INT DEFAULT 0;
+    DECLARE v_maks INT DEFAULT 0;
+    DECLARE v_denda_rusak INT DEFAULT 0;
+    DECLARE v_denda_hilang INT DEFAULT 0;
+    DECLARE v_hari INT DEFAULT 0;
+    DECLARE v_sudah INT DEFAULT 0;
+    DECLARE v_status_baru VARCHAR(20);
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    SET p_id_pengembalian = NULL;
+    SET p_total_denda = 0;
+
+    IF p_kondisi NOT IN (
+        'Baik',
+        'Rusak Ringan',
+        'Rusak Berat',
+        'Hilang'
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Kondisi kembali tidak valid.';
+    END IF;
+
+    START TRANSACTION;
+
+    SELECT
+        dp.id_eksemplar,
+        dp.tanggal_jatuh_tempo,
+        a.hari_toleransi,
+        a.tarif_denda_per_hari,
+        a.denda_maksimal,
+        a.denda_rusak,
+        a.denda_hilang
+    INTO
+        v_id_eksemplar,
+        v_jatuh_tempo,
+        v_toleransi,
+        v_tarif,
+        v_maks,
+        v_denda_rusak,
+        v_denda_hilang
+    FROM detail_peminjaman dp
+    JOIN aturan_sirkulasi a
+        ON a.id_aturan_sirkulasi = dp.id_aturan_sirkulasi
+    WHERE dp.id_detail_peminjaman = p_id_detail
+    FOR UPDATE;
+
+    IF v_id_eksemplar IS NULL THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Detail peminjaman tidak ditemukan.';
+    END IF;
+
+    SELECT COUNT(*)
+    INTO v_sudah
+    FROM pengembalian
+    WHERE id_detail_peminjaman = p_id_detail;
+
+    IF v_sudah > 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Buku ini sudah dikembalikan.';
+    END IF;
+
+    SET v_hari = GREATEST(
+        DATEDIFF(p_tanggal_kembali, v_jatuh_tempo)
+        - v_toleransi,
+        0
+    );
+
+    INSERT INTO pengembalian (
+        id_detail_peminjaman,
+        id_user,
+        tanggal_kembali,
+        hari_terlambat,
+        kondisi_kembali,
+        dibuat_pada,
+        diubah_pada
+    )
+    VALUES (
+        p_id_detail,
+        p_id_user,
+        p_tanggal_kembali,
+        v_hari,
+        p_kondisi,
+        NOW(),
+        NOW()
+    );
+
+    SET p_id_pengembalian = LAST_INSERT_ID();
+
+    IF v_hari > 0 THEN
+        INSERT INTO denda (
+            id_pengembalian,
+            id_user,
+            jenis_denda,
+            jumlah_denda,
+            status_bayar,
+            keterangan,
+            dibuat_pada,
+            diubah_pada
+        )
+        VALUES (
+            p_id_pengembalian,
+            p_id_user,
+            'Terlambat',
+            LEAST(v_hari * v_tarif, v_maks),
+            'Belum Dibayar',
+            CONCAT('Terlambat ', v_hari, ' hari.'),
+            NOW(),
+            NOW()
+        );
+    END IF;
+
+    IF p_kondisi = 'Rusak Berat' THEN
+
+        INSERT INTO denda (
+            id_pengembalian,
+            id_user,
+            jenis_denda,
+            jumlah_denda,
+            status_bayar,
+            keterangan,
+            dibuat_pada,
+            diubah_pada
+        )
+        VALUES (
+            p_id_pengembalian,
+            p_id_user,
+            'Rusak',
+            v_denda_rusak,
+            'Belum Dibayar',
+            'Buku dikembalikan dalam kondisi rusak berat.',
+            NOW(),
+            NOW()
+        );
+
+    ELSEIF p_kondisi = 'Hilang' THEN
+
+        INSERT INTO denda (
+            id_pengembalian,
+            id_user,
+            jenis_denda,
+            jumlah_denda,
+            status_bayar,
+            keterangan,
+            dibuat_pada,
+            diubah_pada
+        )
+        VALUES (
+            p_id_pengembalian,
+            p_id_user,
+            'Hilang',
+            v_denda_hilang,
+            'Belum Dibayar',
+            'Buku dilaporkan hilang.',
+            NOW(),
+            NOW()
+        );
+
+    END IF;
+
+    SET v_status_baru = CASE p_kondisi
+        WHEN 'Rusak Berat' THEN 'Dalam Perbaikan'
+        WHEN 'Hilang' THEN 'Hilang'
+        ELSE 'Tersedia'
+    END;
+
+    UPDATE eksemplar
+    SET
+        status = v_status_baru,
+        kondisi = p_kondisi,
+        diubah_pada = NOW()
+    WHERE id_eksemplar = v_id_eksemplar
+      AND status = 'Dipinjam';
+
+    IF ROW_COUNT() = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT =
+        'Eksemplar tidak berstatus Dipinjam; pengembalian dibatalkan.';
+    END IF;
+
+    SELECT COALESCE(SUM(jumlah_denda), 0)
+    INTO p_total_denda
+    FROM denda
+    WHERE id_pengembalian = p_id_pengembalian;
+
+    COMMIT;
+
+END$$
+
+DELIMITER ;
 
 -- --------------------------------------------------------
 
@@ -111,7 +314,7 @@ CREATE TABLE `aturan_sirkulasi` (
 --
 
 INSERT INTO `aturan_sirkulasi` (`id_aturan_sirkulasi`, `id_user`, `nama_aturan`, `masa_pinjam_hari`, `hari_toleransi`, `maks_buku_pinjam`, `tarif_denda_per_hari`, `denda_maksimal`, `denda_rusak`, `denda_hilang`, `aktif`, `dibuat_pada`, `diubah_pada`) VALUES
-(1, 2, 'Aturan Standar Siswa', 7, 0, 3, 2000, 50000, 25000, 75000, 1, '2026-12-04 14:20:57', '2026-12-04 14:20:57');
+(1, 2, 'Aturan Standar Siswa', 7, 0, 5, 2000, 50000, 25000, 75000, 1, '2026-12-04 14:20:57', '2026-12-04 14:20:57');
 
 -- --------------------------------------------------------
 
@@ -129,6 +332,27 @@ CREATE TABLE `audit_log` (
   `ip_address` varchar(45) DEFAULT NULL,
   `dibuat_pada` timestamp NULL DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Dumping data untuk tabel `audit_log`
+--
+
+INSERT INTO `audit_log` (`id_audit_log`, `id_user`, `aksi`, `nama_tabel`, `id_data`, `keterangan`, `ip_address`, `dibuat_pada`) VALUES
+(1, 2, 'login', 'users', '2', 'Login berhasil', '127.0.0.1', '2026-12-06 23:28:01'),
+(2, 2, 'ubah', 'anggota', '27', 'Mengubah anggota Anisa Rahmadani', '127.0.0.1', '2026-12-06 23:29:45'),
+(3, 2, 'ubah', 'anggota', '1', 'Mengubah anggota Alya Putri Maharani', '127.0.0.1', '2026-12-06 23:49:18'),
+(4, 2, 'ubah', 'anggota', '28', 'Mengubah anggota Bima Setyawan', '127.0.0.1', '2026-12-07 00:14:44'),
+(5, 2, 'login', 'users', '2', 'Login berhasil', '127.0.0.1', '2026-12-08 19:01:46'),
+(6, 2, 'login', 'users', '2', 'Login berhasil', '127.0.0.1', '2026-12-09 00:55:32'),
+(7, 2, 'login', 'users', '2', 'Login berhasil', '127.0.0.1', '2026-12-09 07:21:47'),
+(8, 2, 'logout', 'users', '2', 'Logout', '127.0.0.1', '2026-12-09 07:25:07'),
+(9, 2, 'login', 'users', '2', 'Login berhasil', '127.0.0.1', '2026-12-09 07:25:10'),
+(10, 2, 'logout', 'users', '2', 'Logout', '127.0.0.1', '2026-12-09 07:25:15'),
+(11, 2, 'login', 'users', '2', 'Login berhasil', '127.0.0.1', '2026-12-10 05:24:56'),
+(12, 2, 'logout', 'users', '2', 'Logout', '127.0.0.1', '2026-12-10 05:25:05'),
+(13, 2, 'login', 'users', '2', 'Login berhasil', '127.0.0.1', '2026-12-12 21:19:06'),
+(14, 2, 'tambah', 'eksemplar', '26', 'Menambah 3 eksemplar', '127.0.0.1', '2026-12-12 21:39:27'),
+(15, 2, 'login', 'users', '2', 'Login berhasil', '127.0.0.1', '2026-12-14 04:17:42');
 
 -- --------------------------------------------------------
 
@@ -495,9 +719,7 @@ INSERT INTO `detail_peminjaman` (`id_detail_peminjaman`, `id_peminjaman`, `id_ek
 (55, 55, 51, 1, '2026-12-08', '2026-12-04 14:21:00', '2026-12-04 14:21:00'),
 (56, 56, 61, 1, '2026-12-07', '2026-12-04 14:21:00', '2026-12-04 14:21:00'),
 (57, 57, 72, 1, '2026-12-06', '2026-12-04 14:21:00', '2026-12-04 14:21:00'),
-(58, 58, 82, 1, '2026-12-05', '2026-12-04 14:21:00', '2026-12-04 14:21:00'),
-(60, 60, 1, 1, '2026-12-14', '2026-12-07 05:12:17', '2026-12-07 05:12:17'),
-(61, 61, 2, 1, '2026-12-16', NULL, NULL);
+(58, 58, 82, 1, '2026-12-05', '2026-12-04 14:21:00', '2026-12-04 14:21:00');
 
 -- --------------------------------------------------------
 
@@ -520,31 +742,31 @@ CREATE TABLE `eksemplar` (
 --
 
 INSERT INTO `eksemplar` (`id_eksemplar`, `id_buku`, `kode_barcode`, `kondisi`, `status`, `dibuat_pada`, `diubah_pada`) VALUES
-(1, 1, 'B000001-01', 'Baik', 'Dipinjam', '2026-12-04 14:20:57', '2026-12-07 05:08:56'),
-(2, 1, 'B000001-02', 'Baik', 'Dipinjam', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(3, 1, 'B000001-03', 'Baik', 'Dipinjam', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
+(1, 1, 'B000001-01', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-07 05:08:56'),
+(2, 1, 'B000001-02', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
+(3, 1, 'B000001-03', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
 (4, 1, 'B000001-04', 'Baik', 'Dipinjam', '2026-12-04 14:20:57', '2026-12-04 14:21:00'),
 (5, 1, 'B000001-05', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
 (6, 2, 'B000002-01', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(7, 2, 'B000002-02', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(8, 2, 'B000002-03', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(9, 2, 'B000002-04', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
+(7, 2, 'B000002-02', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 22:38:05'),
+(8, 2, 'B000002-03', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 22:37:09'),
+(9, 2, 'B000002-04', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 22:37:09'),
 (10, 2, 'B000002-05', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(11, 2, 'B000002-06', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
+(11, 2, 'B000002-06', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 22:38:06'),
 (12, 3, 'B000003-01', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
 (13, 3, 'B000003-02', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(14, 3, 'B000003-03', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(15, 3, 'B000003-04', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:59'),
-(16, 3, 'B000003-05', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
+(14, 3, 'B000003-03', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 22:57:27'),
+(15, 3, 'B000003-04', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 22:52:08'),
+(16, 3, 'B000003-05', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 22:52:08'),
 (17, 3, 'B000003-06', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(18, 3, 'B000003-07', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(19, 4, 'B000004-01', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
+(18, 3, 'B000003-07', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 22:56:19'),
+(19, 4, 'B000004-01', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 22:56:19'),
 (20, 4, 'B000004-02', 'Baik', 'Dipinjam', '2026-12-04 14:20:57', '2026-12-04 14:21:00'),
 (21, 4, 'B000004-03', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(22, 4, 'B000004-04', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(23, 4, 'B000004-05', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:59'),
-(24, 4, 'B000004-06', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
-(25, 4, 'B000004-07', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
+(22, 4, 'B000004-04', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 22:58:16'),
+(23, 4, 'B000004-05', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 22:58:17'),
+(24, 4, 'B000004-06', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 23:04:10'),
+(25, 4, 'B000004-07', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-09 23:04:10'),
 (26, 4, 'B000004-08', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
 (27, 5, 'B000005-01', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
 (28, 5, 'B000005-02', 'Baik', 'Tersedia', '2026-12-04 14:20:57', '2026-12-04 14:20:57'),
@@ -935,7 +1157,10 @@ INSERT INTO `eksemplar` (`id_eksemplar`, `id_buku`, `kode_barcode`, `kondisi`, `
 (413, 69, 'B000069-05', 'Baik', 'Tersedia', '2026-12-04 14:20:58', '2026-12-04 14:20:58'),
 (414, 69, 'B000069-06', 'Baik', 'Tersedia', '2026-12-04 14:20:58', '2026-12-04 14:20:58'),
 (415, 69, 'B000069-07', 'Baik', 'Tersedia', '2026-12-04 14:20:58', '2026-12-04 14:20:58'),
-(416, 69, 'B000069-08', 'Baik', 'Tersedia', '2026-12-04 14:20:58', '2026-12-04 14:20:58');
+(416, 69, 'B000069-08', 'Baik', 'Tersedia', '2026-12-04 14:20:58', '2026-12-04 14:20:58'),
+(417, 26, 'B000026-06', 'Baik', 'Tersedia', '2026-12-12 21:39:27', '2026-12-12 21:39:27'),
+(418, 26, 'B000026-07', 'Baik', 'Tersedia', '2026-12-12 21:39:27', '2026-12-12 21:39:27'),
+(419, 26, 'B000026-08', 'Baik', 'Tersedia', '2026-12-12 21:39:27', '2026-12-12 21:39:27');
 
 -- --------------------------------------------------------
 
@@ -1264,9 +1489,7 @@ INSERT INTO `peminjaman` (`id_peminjaman`, `kode_peminjaman`, `id_keanggotaan`, 
 (55, 'PJM261201FFPIM', 25, 2, '2026-12-01', NULL, '2026-12-04 14:21:00', '2026-12-04 14:21:00'),
 (56, 'PJM261130LF5PQ', 26, 2, '2026-11-30', NULL, '2026-12-04 14:21:00', '2026-12-04 14:21:00'),
 (57, 'PJM26112987ESC', 27, 2, '2026-11-29', NULL, '2026-12-04 14:21:00', '2026-12-04 14:21:00'),
-(58, 'PJM261128VWDX4', 28, 2, '2026-11-28', NULL, '2026-12-04 14:21:00', '2026-12-04 14:21:00'),
-(60, 'PJM2612079D780F', 28, 2, '2026-12-07', 'Pengujian transaksi P14', '2026-12-07 05:04:00', '2026-12-07 05:04:00'),
-(61, 'UJI-COMMIT-20261209221128', 1, 5, '2026-12-09', 'Data pengujian transaksi COMMIT', NULL, NULL);
+(58, 'PJM261128VWDX4', 28, 2, '2026-11-28', NULL, '2026-12-04 14:21:00', '2026-12-04 14:21:00');
 
 -- --------------------------------------------------------
 
@@ -1544,7 +1767,6 @@ CREATE TABLE `v_eksemplar` (
 ,`id_buku` bigint(20) unsigned
 ,`judul` varchar(255)
 ,`nomor_panggil` varchar(40)
-,`id_kategori` bigint(20) unsigned
 ,`nama_kategori` varchar(100)
 ,`kode_rak` varchar(30)
 );
@@ -1558,12 +1780,11 @@ CREATE TABLE `v_eksemplar` (
 CREATE TABLE `v_keanggotaan` (
 `id_keanggotaan` bigint(20) unsigned
 ,`nomor_kartu` varchar(30)
-,`status_keanggotaan` enum('Aktif','Nonaktif','Lulus')
+,`status` enum('Aktif','Nonaktif','Lulus')
 ,`id_anggota` bigint(20) unsigned
 ,`kode_anggota` varchar(20)
 ,`nis` varchar(20)
-,`nama_anggota` varchar(120)
-,`jenis_kelamin` enum('Laki-laki','Perempuan')
+,`nama` varchar(120)
 ,`id_kelas` bigint(20) unsigned
 ,`nama_kelas` varchar(11)
 ,`id_tahun_ajaran` bigint(20) unsigned
@@ -1589,31 +1810,6 @@ CREATE TABLE `v_kelas` (
 -- --------------------------------------------------------
 
 --
--- Stand-in struktur untuk tampilan `v_laporan_denda`
--- (Lihat di bawah untuk tampilan aktual)
---
-CREATE TABLE `v_laporan_denda` (
-`id_denda` bigint(20) unsigned
-,`id_pengembalian` bigint(20) unsigned
-,`kode_peminjaman` varchar(30)
-,`tanggal_kembali` date
-,`nomor_kartu` varchar(30)
-,`kode_anggota` varchar(20)
-,`nis` varchar(20)
-,`nama_anggota` varchar(120)
-,`nama_kelas` varchar(11)
-,`kode_barcode` varchar(30)
-,`judul` varchar(255)
-,`jenis_denda` enum('Terlambat','Rusak','Hilang')
-,`jumlah_denda` int(10) unsigned
-,`status_bayar` enum('Belum Dibayar','Dibayar')
-,`tanggal_bayar` date
-,`keterangan` varchar(255)
-);
-
--- --------------------------------------------------------
-
---
 -- Stand-in struktur untuk tampilan `v_peminjaman_aktif`
 -- (Lihat di bawah untuk tampilan aktual)
 --
@@ -1621,45 +1817,25 @@ CREATE TABLE `v_peminjaman_aktif` (
 `id_peminjaman` bigint(20) unsigned
 ,`kode_peminjaman` varchar(30)
 ,`tanggal_pinjam` date
-,`id_keanggotaan` bigint(20) unsigned
-,`nomor_kartu` varchar(30)
-,`kode_anggota` varchar(20)
-,`nis` varchar(20)
-,`nama_anggota` varchar(120)
-,`nama_kelas` varchar(11)
 ,`id_detail_peminjaman` bigint(20) unsigned
-,`id_eksemplar` bigint(20) unsigned
-,`kode_barcode` varchar(30)
-,`id_buku` bigint(20) unsigned
-,`judul` varchar(255)
 ,`tanggal_jatuh_tempo` date
-,`hari_terlambat` int(7)
+,`kode_barcode` varchar(30)
+,`judul` varchar(255)
+,`nama` varchar(120)
+,`nama_kelas` varchar(11)
 );
 
 -- --------------------------------------------------------
 
 --
--- Stand-in struktur untuk tampilan `v_pengembalian`
+-- Stand-in struktur untuk tampilan `v_rekap_denda_status`
 -- (Lihat di bawah untuk tampilan aktual)
 --
-CREATE TABLE `v_pengembalian` (
-`id_pengembalian` bigint(20) unsigned
-,`id_detail_peminjaman` bigint(20) unsigned
-,`id_peminjaman` bigint(20) unsigned
-,`kode_peminjaman` varchar(30)
-,`tanggal_pinjam` date
-,`nomor_kartu` varchar(30)
-,`kode_anggota` varchar(20)
-,`nis` varchar(20)
-,`nama_anggota` varchar(120)
-,`nama_kelas` varchar(11)
-,`kode_barcode` varchar(30)
-,`id_buku` bigint(20) unsigned
-,`judul` varchar(255)
-,`tanggal_jatuh_tempo` date
-,`tanggal_kembali` date
-,`hari_terlambat` smallint(5) unsigned
-,`kondisi_kembali` enum('Baik','Rusak Ringan','Rusak Berat','Hilang')
+CREATE TABLE `v_rekap_denda_status` (
+`jenis_denda` enum('Terlambat','Rusak','Hilang')
+,`status_bayar` enum('Belum Dibayar','Dibayar')
+,`jumlah_transaksi` bigint(21)
+,`total_rupiah` decimal(32,0)
 );
 
 -- --------------------------------------------------------
@@ -1669,7 +1845,7 @@ CREATE TABLE `v_pengembalian` (
 --
 DROP TABLE IF EXISTS `v_eksemplar`;
 
-CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `v_eksemplar`  AS SELECT `e`.`id_eksemplar` AS `id_eksemplar`, `e`.`kode_barcode` AS `kode_barcode`, `e`.`kondisi` AS `kondisi`, `e`.`status` AS `status`, `b`.`id_buku` AS `id_buku`, `b`.`judul` AS `judul`, `b`.`nomor_panggil` AS `nomor_panggil`, `k`.`id_kategori` AS `id_kategori`, `k`.`nama_kategori` AS `nama_kategori`, `k`.`rak` AS `kode_rak` FROM ((`eksemplar` `e` join `buku` `b` on(`b`.`id_buku` = `e`.`id_buku`)) join `kategori` `k` on(`k`.`id_kategori` = `b`.`id_kategori`)) ;
+CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY INVOKER VIEW `v_eksemplar`  AS SELECT `e`.`id_eksemplar` AS `id_eksemplar`, `e`.`kode_barcode` AS `kode_barcode`, `e`.`kondisi` AS `kondisi`, `e`.`status` AS `status`, `b`.`id_buku` AS `id_buku`, `b`.`judul` AS `judul`, `b`.`nomor_panggil` AS `nomor_panggil`, `k`.`nama_kategori` AS `nama_kategori`, `k`.`rak` AS `kode_rak` FROM ((`eksemplar` `e` join `buku` `b` on(`b`.`id_buku` = `e`.`id_buku`)) join `kategori` `k` on(`k`.`id_kategori` = `b`.`id_kategori`)) ;
 
 -- --------------------------------------------------------
 
@@ -1678,7 +1854,7 @@ CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW 
 --
 DROP TABLE IF EXISTS `v_keanggotaan`;
 
-CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `v_keanggotaan`  AS SELECT `ka`.`id_keanggotaan` AS `id_keanggotaan`, `ka`.`nomor_kartu` AS `nomor_kartu`, `ka`.`status` AS `status_keanggotaan`, `a`.`id_anggota` AS `id_anggota`, `a`.`kode_anggota` AS `kode_anggota`, `a`.`nis` AS `nis`, `a`.`nama` AS `nama_anggota`, `a`.`jenis_kelamin` AS `jenis_kelamin`, `k`.`id_kelas` AS `id_kelas`, concat(`k`.`tingkat`,' ',`k`.`jurusan`,' ',`k`.`nomor_rombel`) AS `nama_kelas`, `ta`.`id_tahun_ajaran` AS `id_tahun_ajaran`, `ta`.`kode_tahun_ajaran` AS `kode_tahun_ajaran` FROM (((`keanggotaan` `ka` join `anggota` `a` on(`a`.`id_anggota` = `ka`.`id_anggota`)) join `kelas` `k` on(`k`.`id_kelas` = `ka`.`id_kelas`)) join `tahun_ajaran` `ta` on(`ta`.`id_tahun_ajaran` = `ka`.`id_tahun_ajaran`)) ;
+CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY INVOKER VIEW `v_keanggotaan`  AS SELECT `ka`.`id_keanggotaan` AS `id_keanggotaan`, `ka`.`nomor_kartu` AS `nomor_kartu`, `ka`.`status` AS `status`, `a`.`id_anggota` AS `id_anggota`, `a`.`kode_anggota` AS `kode_anggota`, `a`.`nis` AS `nis`, `a`.`nama` AS `nama`, `k`.`id_kelas` AS `id_kelas`, concat(`k`.`tingkat`,' ',`k`.`jurusan`,' ',`k`.`nomor_rombel`) AS `nama_kelas`, `ta`.`id_tahun_ajaran` AS `id_tahun_ajaran`, `ta`.`kode_tahun_ajaran` AS `kode_tahun_ajaran` FROM (((`keanggotaan` `ka` join `anggota` `a` on(`a`.`id_anggota` = `ka`.`id_anggota`)) join `kelas` `k` on(`k`.`id_kelas` = `ka`.`id_kelas`)) join `tahun_ajaran` `ta` on(`ta`.`id_tahun_ajaran` = `ka`.`id_tahun_ajaran`)) ;
 
 -- --------------------------------------------------------
 
@@ -1687,16 +1863,7 @@ CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW 
 --
 DROP TABLE IF EXISTS `v_kelas`;
 
-CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `v_kelas`  AS SELECT `k`.`id_kelas` AS `id_kelas`, `k`.`id_tahun_ajaran` AS `id_tahun_ajaran`, `ta`.`kode_tahun_ajaran` AS `kode_tahun_ajaran`, `k`.`tingkat` AS `tingkat`, `k`.`jurusan` AS `kode_jurusan`, `k`.`nomor_rombel` AS `nomor_rombel`, concat(`k`.`tingkat`,' ',`k`.`jurusan`,' ',`k`.`nomor_rombel`) AS `nama_kelas` FROM (`kelas` `k` join `tahun_ajaran` `ta` on(`ta`.`id_tahun_ajaran` = `k`.`id_tahun_ajaran`)) ;
-
--- --------------------------------------------------------
-
---
--- Struktur untuk view `v_laporan_denda`
---
-DROP TABLE IF EXISTS `v_laporan_denda`;
-
-CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `v_laporan_denda`  AS SELECT `d`.`id_denda` AS `id_denda`, `d`.`id_pengembalian` AS `id_pengembalian`, `p`.`kode_peminjaman` AS `kode_peminjaman`, `pg`.`tanggal_kembali` AS `tanggal_kembali`, `va`.`nomor_kartu` AS `nomor_kartu`, `va`.`kode_anggota` AS `kode_anggota`, `va`.`nis` AS `nis`, `va`.`nama_anggota` AS `nama_anggota`, `va`.`nama_kelas` AS `nama_kelas`, `e`.`kode_barcode` AS `kode_barcode`, `b`.`judul` AS `judul`, `d`.`jenis_denda` AS `jenis_denda`, `d`.`jumlah_denda` AS `jumlah_denda`, `d`.`status_bayar` AS `status_bayar`, `d`.`tanggal_bayar` AS `tanggal_bayar`, `d`.`keterangan` AS `keterangan` FROM ((((((`denda` `d` join `pengembalian` `pg` on(`pg`.`id_pengembalian` = `d`.`id_pengembalian`)) join `detail_peminjaman` `dp` on(`dp`.`id_detail_peminjaman` = `pg`.`id_detail_peminjaman`)) join `peminjaman` `p` on(`p`.`id_peminjaman` = `dp`.`id_peminjaman`)) join `v_keanggotaan` `va` on(`va`.`id_keanggotaan` = `p`.`id_keanggotaan`)) join `eksemplar` `e` on(`e`.`id_eksemplar` = `dp`.`id_eksemplar`)) join `buku` `b` on(`b`.`id_buku` = `e`.`id_buku`)) ;
+CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY INVOKER VIEW `v_kelas`  AS SELECT `k`.`id_kelas` AS `id_kelas`, `k`.`id_tahun_ajaran` AS `id_tahun_ajaran`, `ta`.`kode_tahun_ajaran` AS `kode_tahun_ajaran`, `k`.`tingkat` AS `tingkat`, `k`.`jurusan` AS `kode_jurusan`, `k`.`nomor_rombel` AS `nomor_rombel`, concat(`k`.`tingkat`,' ',`k`.`jurusan`,' ',`k`.`nomor_rombel`) AS `nama_kelas` FROM (`kelas` `k` join `tahun_ajaran` `ta` on(`ta`.`id_tahun_ajaran` = `k`.`id_tahun_ajaran`)) ;
 
 -- --------------------------------------------------------
 
@@ -1705,16 +1872,16 @@ CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW 
 --
 DROP TABLE IF EXISTS `v_peminjaman_aktif`;
 
-CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `v_peminjaman_aktif`  AS SELECT `p`.`id_peminjaman` AS `id_peminjaman`, `p`.`kode_peminjaman` AS `kode_peminjaman`, `p`.`tanggal_pinjam` AS `tanggal_pinjam`, `va`.`id_keanggotaan` AS `id_keanggotaan`, `va`.`nomor_kartu` AS `nomor_kartu`, `va`.`kode_anggota` AS `kode_anggota`, `va`.`nis` AS `nis`, `va`.`nama_anggota` AS `nama_anggota`, `va`.`nama_kelas` AS `nama_kelas`, `dp`.`id_detail_peminjaman` AS `id_detail_peminjaman`, `dp`.`id_eksemplar` AS `id_eksemplar`, `e`.`kode_barcode` AS `kode_barcode`, `b`.`id_buku` AS `id_buku`, `b`.`judul` AS `judul`, `dp`.`tanggal_jatuh_tempo` AS `tanggal_jatuh_tempo`, greatest(to_days(curdate()) - to_days(`dp`.`tanggal_jatuh_tempo`),0) AS `hari_terlambat` FROM (((((`peminjaman` `p` join `detail_peminjaman` `dp` on(`dp`.`id_peminjaman` = `p`.`id_peminjaman`)) join `eksemplar` `e` on(`e`.`id_eksemplar` = `dp`.`id_eksemplar`)) join `buku` `b` on(`b`.`id_buku` = `e`.`id_buku`)) join `v_keanggotaan` `va` on(`va`.`id_keanggotaan` = `p`.`id_keanggotaan`)) left join `pengembalian` `pg` on(`pg`.`id_detail_peminjaman` = `dp`.`id_detail_peminjaman`)) WHERE `pg`.`id_pengembalian` is null ;
+CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY INVOKER VIEW `v_peminjaman_aktif`  AS SELECT `p`.`id_peminjaman` AS `id_peminjaman`, `p`.`kode_peminjaman` AS `kode_peminjaman`, `p`.`tanggal_pinjam` AS `tanggal_pinjam`, `dp`.`id_detail_peminjaman` AS `id_detail_peminjaman`, `dp`.`tanggal_jatuh_tempo` AS `tanggal_jatuh_tempo`, `e`.`kode_barcode` AS `kode_barcode`, `b`.`judul` AS `judul`, `va`.`nama` AS `nama`, `va`.`nama_kelas` AS `nama_kelas` FROM (((((`detail_peminjaman` `dp` join `peminjaman` `p` on(`p`.`id_peminjaman` = `dp`.`id_peminjaman`)) join `eksemplar` `e` on(`e`.`id_eksemplar` = `dp`.`id_eksemplar`)) join `buku` `b` on(`b`.`id_buku` = `e`.`id_buku`)) join `v_keanggotaan` `va` on(`va`.`id_keanggotaan` = `p`.`id_keanggotaan`)) left join `pengembalian` `pg` on(`pg`.`id_detail_peminjaman` = `dp`.`id_detail_peminjaman`)) WHERE `pg`.`id_pengembalian` is null ;
 
 -- --------------------------------------------------------
 
 --
--- Struktur untuk view `v_pengembalian`
+-- Struktur untuk view `v_rekap_denda_status`
 --
-DROP TABLE IF EXISTS `v_pengembalian`;
+DROP TABLE IF EXISTS `v_rekap_denda_status`;
 
-CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `v_pengembalian`  AS SELECT `pg`.`id_pengembalian` AS `id_pengembalian`, `pg`.`id_detail_peminjaman` AS `id_detail_peminjaman`, `p`.`id_peminjaman` AS `id_peminjaman`, `p`.`kode_peminjaman` AS `kode_peminjaman`, `p`.`tanggal_pinjam` AS `tanggal_pinjam`, `va`.`nomor_kartu` AS `nomor_kartu`, `va`.`kode_anggota` AS `kode_anggota`, `va`.`nis` AS `nis`, `va`.`nama_anggota` AS `nama_anggota`, `va`.`nama_kelas` AS `nama_kelas`, `e`.`kode_barcode` AS `kode_barcode`, `b`.`id_buku` AS `id_buku`, `b`.`judul` AS `judul`, `dp`.`tanggal_jatuh_tempo` AS `tanggal_jatuh_tempo`, `pg`.`tanggal_kembali` AS `tanggal_kembali`, `pg`.`hari_terlambat` AS `hari_terlambat`, `pg`.`kondisi_kembali` AS `kondisi_kembali` FROM (((((`pengembalian` `pg` join `detail_peminjaman` `dp` on(`dp`.`id_detail_peminjaman` = `pg`.`id_detail_peminjaman`)) join `peminjaman` `p` on(`p`.`id_peminjaman` = `dp`.`id_peminjaman`)) join `v_keanggotaan` `va` on(`va`.`id_keanggotaan` = `p`.`id_keanggotaan`)) join `eksemplar` `e` on(`e`.`id_eksemplar` = `dp`.`id_eksemplar`)) join `buku` `b` on(`b`.`id_buku` = `e`.`id_buku`)) ;
+CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `v_rekap_denda_status`  AS SELECT `denda`.`jenis_denda` AS `jenis_denda`, `denda`.`status_bayar` AS `status_bayar`, count(0) AS `jumlah_transaksi`, sum(`denda`.`jumlah_denda`) AS `total_rupiah` FROM `denda` GROUP BY `denda`.`jenis_denda`, `denda`.`status_bayar` ;
 
 --
 -- Indexes for dumped tables
@@ -1780,8 +1947,7 @@ ALTER TABLE `cache_locks`
 --
 ALTER TABLE `denda`
   ADD PRIMARY KEY (`id_denda`),
-  ADD UNIQUE KEY `uq_denda_jenis` (`id_pengembalian`,`jenis_denda`),
-  ADD UNIQUE KEY `uq_denda_pengembalian_jenis` (`id_pengembalian`,`jenis_denda`),
+  ADD UNIQUE KEY `uq_denda_peng_jenis` (`id_pengembalian`,`jenis_denda`),
   ADD KEY `denda_id_pengembalian_foreign` (`id_pengembalian`),
   ADD KEY `denda_id_user_foreign` (`id_user`),
   ADD KEY `denda_status_bayar_index` (`status_bayar`);
@@ -1828,7 +1994,8 @@ ALTER TABLE `keanggotaan`
   ADD UNIQUE KEY `keanggotaan_id_anggota_id_tahun_ajaran_unique` (`id_anggota`,`id_tahun_ajaran`),
   ADD UNIQUE KEY `keanggotaan_nomor_kartu_unique` (`nomor_kartu`),
   ADD KEY `keanggotaan_id_tahun_ajaran_foreign` (`id_tahun_ajaran`),
-  ADD KEY `keanggotaan_id_kelas_foreign` (`id_kelas`);
+  ADD KEY `keanggotaan_id_kelas_foreign` (`id_kelas`),
+  ADD KEY `idx_keanggotaan_status` (`status`);
 
 --
 -- Indeks untuk tabel `kelas`
@@ -1926,7 +2093,7 @@ ALTER TABLE `aturan_sirkulasi`
 -- AUTO_INCREMENT untuk tabel `audit_log`
 --
 ALTER TABLE `audit_log`
-  MODIFY `id_audit_log` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT;
+  MODIFY `id_audit_log` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=16;
 
 --
 -- AUTO_INCREMENT untuk tabel `buku`
@@ -1944,13 +2111,13 @@ ALTER TABLE `denda`
 -- AUTO_INCREMENT untuk tabel `detail_peminjaman`
 --
 ALTER TABLE `detail_peminjaman`
-  MODIFY `id_detail_peminjaman` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=64;
+  MODIFY `id_detail_peminjaman` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=59;
 
 --
 -- AUTO_INCREMENT untuk tabel `eksemplar`
 --
 ALTER TABLE `eksemplar`
-  MODIFY `id_eksemplar` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=417;
+  MODIFY `id_eksemplar` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=420;
 
 --
 -- AUTO_INCREMENT untuk tabel `jenis_koleksi`
@@ -1986,7 +2153,7 @@ ALTER TABLE `migrations`
 -- AUTO_INCREMENT untuk tabel `peminjaman`
 --
 ALTER TABLE `peminjaman`
-  MODIFY `id_peminjaman` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=64;
+  MODIFY `id_peminjaman` bigint(20) UNSIGNED NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=59;
 
 --
 -- AUTO_INCREMENT untuk tabel `penerbit`
