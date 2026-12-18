@@ -62,14 +62,29 @@ JOIN pustaka_nusa.v_keanggotaan va   ON va.id_keanggotaan = p.id_keanggotaan
 LEFT JOIN pustaka_nusa.pengembalian pg ON pg.id_detail_peminjaman = dp.id_detail_peminjaman
 WHERE pg.id_pengembalian IS NULL;
 
-CREATE OR REPLACE SQL SECURITY INVOKER VIEW pustaka_nusa.v_rekap_denda_status AS
+CREATE OR REPLACE SQL SECURITY INVOKER VIEW pustaka_nusa.v_pengembalian AS
 SELECT
-    d.jenis_denda,
-    d.status_bayar,
-    COUNT(*)            AS jumlah_transaksi,
-    SUM(d.jumlah_denda) AS total_rupiah
-FROM pustaka_nusa.denda d
-GROUP BY d.jenis_denda, d.status_bayar;
+    pg.id_pengembalian,
+    pg.id_detail_peminjaman,
+    pg.tanggal_kembali,
+    pg.kondisi_kembali,
+    dp.tanggal_jatuh_tempo,
+    GREATEST(
+        DATEDIFF(pg.tanggal_kembali, dp.tanggal_jatuh_tempo) - ats.hari_toleransi,
+        0
+    ) AS hari_terlambat,
+    LEAST(
+        GREATEST(
+            DATEDIFF(pg.tanggal_kembali, dp.tanggal_jatuh_tempo) - ats.hari_toleransi,
+            0
+        ) * ats.tarif_denda_per_hari,
+        ats.denda_maksimal
+    ) AS estimasi_denda_terlambat
+FROM pustaka_nusa.pengembalian pg
+JOIN pustaka_nusa.detail_peminjaman dp
+    ON dp.id_detail_peminjaman = pg.id_detail_peminjaman
+JOIN pustaka_nusa.aturan_sirkulasi ats
+    ON ats.id_aturan_sirkulasi = dp.id_aturan_sirkulasi;
 
 SELECT TABLE_NAME AS view_terpasang
 FROM information_schema.VIEWS
@@ -81,4 +96,4 @@ SELECT COUNT(*) AS jumlah_eksemplar          FROM pustaka_nusa.v_eksemplar;
 SELECT COUNT(*) AS jumlah_keanggotaan        FROM pustaka_nusa.v_keanggotaan;
 SELECT COUNT(*) AS jumlah_kelas              FROM pustaka_nusa.v_kelas;
 SELECT COUNT(*) AS jumlah_pinjaman_aktif     FROM pustaka_nusa.v_peminjaman_aktif;
-SELECT * FROM pustaka_nusa.v_rekap_denda_status;
+SELECT COUNT(*) AS jumlah_pengembalian FROM pustaka_nusa.v_pengembalian;
