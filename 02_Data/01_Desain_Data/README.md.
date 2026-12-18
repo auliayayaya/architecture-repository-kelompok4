@@ -1,16 +1,16 @@
-# 01_Desain_Data
+01_Desain_Data
 
 Folder ini berisi dokumen perancangan database **Pustaka Nusa** yang digunakan sebagai dasar dan acuan dalam pembangunan Sistem Informasi Perpustakaan Sekolah.
 
-## Isi Folder
+Isi Folder
 
-1. **ERD_Pustaka_Nusa_v4.drawio.png**  
+1. ERD_Pustaka_Nusa_v4.drawio.png  
    Diagram Entity Relationship (ERD) yang menggambarkan struktur database, meliputi entitas, atribut, primary key, foreign key, serta hubungan antarentitas.
 
-2. **Normalisasi_Database_Pustaka_Nusa_Revisi.docx**  
+2. Normalisasi_Database_Pustaka_Nusa_Revisi.docx  
    Dokumentasi proses normalisasi database mulai dari Unnormalized Form (UNF), First Normal Form (1NF), Second Normal Form (2NF), hingga Third Normal Form (3NF).
 
-## Ruang Lingkup Perancangan
+Ruang Lingkup Perancangan
 
 Perancangan database mencakup beberapa tahapan berikut:
 
@@ -20,7 +20,7 @@ Perancangan database mencakup beberapa tahapan berikut:
 - Penyusunan Entity Relationship Diagram (ERD).
 - Proses normalisasi untuk mengurangi redundansi dan menjaga konsistensi data.
 
-## Hasil Perancangan
+Hasil Perancangan
 
 Hasil perancangan ini menjadi acuan dalam implementasi database **Pustaka Nusa**, yang terdiri dari **19 tabel utama**.
 
