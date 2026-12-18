@@ -2,7 +2,7 @@
 
 Seluruh perubahan penting pada PUSTAKA NUSA dicatat dalam dokumen ini.
 
-## [1.0.0] - Initial Release
+## [1.0] - Initial Release
 
 ### Added
 - Implementasi sistem informasi perpustakaan berbasis web menggunakan Laravel 12.
