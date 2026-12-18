@@ -1,23 +1,27 @@
-01_Desain_Data
+# 01_Desain_Data
 
-Folder ini berisi dokumen perancangan database **Pustaka Nusa** yang digunakan sebagai acuan dalam pembangunan sistem informasi perpustakaan sekolah.
+Folder ini berisi dokumen perancangan database **Pustaka Nusa** yang digunakan sebagai dasar dan acuan dalam pembangunan Sistem Informasi Perpustakaan Sekolah.
 
-Isi Folder
+## Isi Folder
 
-ERD_Pustaka_Nusa_v4.drawio.png 
-Diagram Entity Relationship (ERD) yang menggambarkan entitas, atribut, serta hubungan antarentitas dalam database Pustaka Nusa.
+1. **ERD_Pustaka_Nusa_v4.drawio.png**  
+   Diagram Entity Relationship (ERD) yang menggambarkan struktur database, meliputi entitas, atribut, primary key, foreign key, serta hubungan antarentitas.
 
-Normalisasi_Database_Pustaka_Nusa_Revisi.docx
-Dokumentasi proses normalisasi database mulai dari bentuk tidak normal (UNF), First Normal Form (1NF), Second Normal Form (2NF), hingga Third Normal Form (3NF).
+2. **Normalisasi_Database_Pustaka_Nusa_Revisi.docx**  
+   Dokumentasi proses normalisasi database mulai dari Unnormalized Form (UNF), First Normal Form (1NF), Second Normal Form (2NF), hingga Third Normal Form (3NF).
 
-Ruang Lingkup
+## Ruang Lingkup Perancangan
 
-Perancangan database mencakup:
-- Identifikasi entitas dan atribut.
-- Penentuan primary key dan foreign key.
-- Hubungan antarentitas dalam database.
+Perancangan database mencakup beberapa tahapan berikut:
+
+- Identifikasi entitas dan atribut yang dibutuhkan sistem.
+- Penentuan primary key (PK) dan foreign key (FK).
+- Perancangan hubungan antarentitas.
+- Penyusunan Entity Relationship Diagram (ERD).
 - Proses normalisasi untuk mengurangi redundansi dan menjaga konsistensi data.
 
-Hasil Perancangan
+## Hasil Perancangan
 
-Hasil perancangan ini menjadi acuan dalam implementasi database Pustaka Nusa yang terdiri dari 19 tabel utama.
+Hasil perancangan ini menjadi acuan dalam implementasi database **Pustaka Nusa**, yang terdiri dari **19 tabel utama**.
+
+Dokumen dalam folder ini digunakan sebagai referensi pada tahap implementasi dan pengembangan database selanjutnya.
